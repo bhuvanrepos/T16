@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import L from "leaflet";
 import {
   ChevronUp,
@@ -7,14 +7,17 @@ import {
   Layers,
   Maximize2,
   Minimize2,
+  Minus,
   Pause,
   Play,
+  Plus,
   Radio,
   Sparkles,
   Thermometer,
 } from "lucide-react";
 import { CATEGORY_META } from "../constants";
 import type { CityTelemetry, EventCategory, WeatherEvent } from "../types";
+import { AdminGlobeBackdrop } from "./AdminGlobeBackdrop";
 import { WeatherMapFXOverlay } from "./WeatherMapFXOverlay";
 
 interface IndiaWeatherMapProps {
@@ -34,6 +37,8 @@ interface IndiaWeatherMapProps {
   selectedCategory?: string;
   onCategoryFilterChange?: (cat: string) => void;
   sideControls?: boolean;
+  defaultBaseMode?: BaseLayerMode;
+  globeBlend?: boolean;
 }
 
 type BaseLayerMode = "vector" | "satellite" | "terrain";
@@ -46,6 +51,81 @@ interface RadarFrame {
 const INDIA_FULL_BOUNDS: L.LatLngBoundsExpression = [
   [6.5, 68.0],
   [36.8, 97.5],
+];
+
+// High-precision [lat, lon] India national boundary trace (8°04'N–37°06'N, 68°07'E–97°25'E)
+const INDIA_BORDER_LATLNG: [number, number][] = [
+  [32.35, 74.95], [32.70, 74.55], [33.15, 74.15], [33.65, 73.85], [34.25, 73.65],
+  [34.75, 73.95], [35.15, 73.75], [35.65, 73.35], [36.15, 72.85], [36.60, 72.75],
+  [36.85, 73.40], [37.02, 74.15], [37.10, 74.85], [36.88, 75.55], [36.65, 76.25],
+  [36.10, 76.85], [35.75, 77.65], [35.65, 78.35], [35.85, 79.15], [35.65, 79.75],
+  [35.15, 79.95], [34.65, 79.85], [34.25, 79.55], [34.05, 79.05], [33.65, 79.15],
+  [33.15, 79.45], [32.75, 79.15], [32.45, 78.75], [32.00, 78.75], [31.65, 78.95],
+  [31.25, 79.05], [30.95, 79.45], [30.65, 80.15], [30.20, 80.85], [29.75, 80.35],
+  [29.35, 80.25], [28.85, 80.10], [28.50, 80.55], [28.15, 81.25], [27.90, 81.95],
+  [27.65, 82.85], [27.45, 83.65], [27.25, 84.45], [26.95, 85.25], [26.72, 86.15],
+  [26.62, 87.15], [26.75, 87.95], [27.15, 88.08], [27.65, 88.12], [28.08, 88.55],
+  [27.85, 88.88], [27.35, 88.92], [27.05, 88.82], [26.72, 88.88], [26.68, 89.85],
+  [26.82, 90.85], [26.92, 91.95], [27.35, 92.05], [27.75, 92.35], [27.88, 92.95],
+  [28.15, 93.45], [28.65, 93.95], [29.05, 94.45], [29.35, 95.15], [29.42, 95.95],
+  [29.10, 96.55], [28.65, 97.10], [28.15, 97.42], [27.75, 97.25], [27.35, 96.75],
+  [27.05, 96.15], [26.75, 95.45], [26.35, 95.15], [25.85, 94.95], [25.45, 94.75],
+  [24.95, 94.72], [24.45, 94.55], [24.05, 94.25], [23.95, 93.75], [23.75, 93.35],
+  [23.15, 93.28], [22.55, 93.15], [21.98, 92.98], [22.55, 92.65], [23.25, 92.35],
+  [23.65, 92.25], [23.75, 91.85], [23.15, 91.55], [22.95, 91.42], [23.45, 91.22],
+  [24.05, 91.22], [24.45, 91.65], [24.92, 91.85], [25.15, 92.35], [25.18, 91.65],
+  [25.25, 90.85], [25.45, 90.05], [25.85, 89.85], [26.22, 89.82], [25.75, 89.25],
+  [25.25, 88.95], [24.95, 88.65], [24.55, 88.35], [24.15, 88.25], [23.75, 88.65],
+  [23.25, 88.85], [22.75, 88.95], [22.15, 89.05], [21.65, 88.85], [21.60, 88.25],
+  [21.65, 87.65], [21.45, 87.15], [20.85, 86.95], [20.35, 86.72], [19.85, 86.15],
+  [19.45, 85.25], [18.95, 84.65], [18.25, 83.95], [17.65, 83.25], [17.05, 82.38],
+  [16.55, 81.95], [16.15, 81.18], [15.85, 80.55], [15.35, 80.08], [14.55, 80.15],
+  [13.75, 80.28], [13.08, 80.28], [12.25, 80.02], [11.55, 79.78], [10.85, 79.85],
+  [10.28, 79.86], [9.75, 79.15], [9.28, 79.32], [9.05, 78.65], [8.72, 78.18],
+  [8.25, 77.82], [8.08, 77.55], [8.35, 77.08], [8.85, 76.62], [9.45, 76.35],
+  [10.02, 76.22], [10.85, 75.88], [11.75, 75.42], [12.55, 74.98], [13.35, 74.70],
+  [14.35, 74.38], [15.35, 73.85], [16.35, 73.38], [17.35, 73.22], [18.35, 72.95],
+  [19.08, 72.82], [19.95, 72.72], [20.65, 72.88], [21.35, 72.65], [21.75, 72.52],
+  [22.25, 72.55], [21.95, 72.25], [21.35, 72.12], [20.95, 71.55], [20.72, 70.95],
+  [20.88, 70.35], [21.35, 69.85], [21.75, 69.45], [22.25, 68.96], [22.48, 69.05],
+  [22.75, 69.65], [22.95, 70.35], [22.82, 69.55], [22.95, 68.85], [23.45, 68.35],
+  [23.72, 68.18], [24.08, 68.65], [24.25, 69.35], [24.45, 70.15], [24.68, 70.95],
+  [25.15, 70.75], [25.65, 70.35], [26.15, 70.15], [26.75, 69.55], [27.35, 69.75],
+  [27.85, 70.35], [28.15, 71.15], [28.65, 72.15], [29.15, 73.12], [29.75, 73.65],
+  [30.35, 74.05], [30.85, 74.45], [31.35, 74.55], [31.85, 74.65], [32.15, 74.95],
+];
+
+const INDIA_ISLAND_POLYGONS: [number, number][][] = [
+  // North & Middle Andaman
+  [[13.55, 92.95], [13.35, 93.08], [12.95, 92.98], [12.45, 92.96], [12.15, 92.82], [12.45, 92.65], [13.15, 92.75], [13.45, 92.85]],
+  // South Andaman (Port Blair)
+  [[12.08, 92.78], [11.75, 92.82], [11.45, 92.68], [11.58, 92.52], [11.95, 92.62]],
+  // Little Andaman
+  [[10.92, 92.54], [10.68, 92.62], [10.52, 92.48], [10.75, 92.38]],
+  // Car Nicobar
+  [[9.26, 92.78], [9.18, 92.86], [9.08, 92.78], [9.18, 92.70]],
+  // Katchal / Camorta / Nancowry
+  [[8.32, 93.55], [8.05, 93.62], [7.92, 93.42], [8.18, 93.32]],
+  // Great Nicobar (Indira Point)
+  [[7.25, 93.82], [7.02, 93.95], [6.74, 93.82], [6.88, 93.64], [7.14, 93.68]],
+  // Lakshadweep — Amini / Kavaratti / Agatti
+  [[11.35, 72.72], [11.05, 72.88], [10.55, 72.68], [10.55, 72.38], [10.95, 72.18], [11.28, 72.38]],
+  // Lakshadweep — Andrott / Kalpeni
+  [[10.88, 73.72], [10.65, 73.76], [10.05, 73.68], [10.12, 73.52], [10.78, 73.56]],
+  // Lakshadweep — Minicoy
+  [[8.38, 73.14], [8.20, 73.06], [8.25, 72.94], [8.40, 73.02]],
+];
+
+const INDIA_ALL_POLYGONS: [number, number][][] = [INDIA_BORDER_LATLNG, ...INDIA_ISLAND_POLYGONS];
+
+const INDIA_GLOBE_BOUNDS: L.LatLngBoundsExpression = [
+  [6.5, 67.6],
+  [37.4, 97.7],
+];
+
+const INDIA_ISLANDS_BOUNDS: L.LatLngBoundsExpression = [
+  [6.5, 71.5],
+  [14.2, 94.5],
 ];
 
 const REGION_BOUNDS: Record<string, { center: [number, number]; zoom: number }> = {
@@ -119,13 +199,12 @@ function computePriorityScore(ev: WeatherEvent): number {
   return score;
 }
 
-function selectRepresentativeEvents(events: WeatherEvent[]): WeatherEvent[] {
+function selectRepresentativeEvents(events: WeatherEvent[], bucketFactor = 2.8): WeatherEvent[] {
   const buckets = new Map<string, { ev: WeatherEvent; score: number }>();
 
   for (const ev of events) {
-    // Group events within ~0.35 deg so icons + significance badges stay crisp and legible
-    const key = `${(Math.round(ev.latitude * 2.8) / 2.8).toFixed(2)}:${(
-      Math.round(ev.longitude * 2.8) / 2.8
+    const key = `${(Math.round(ev.latitude * bucketFactor) / bucketFactor).toFixed(2)}:${(
+      Math.round(ev.longitude * bucketFactor) / bucketFactor
     ).toFixed(2)}`;
     const score = computePriorityScore(ev);
     const existing = buckets.get(key);
@@ -177,6 +256,8 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
   selectedCategory = "",
   onCategoryFilterChange,
   sideControls = false,
+  defaultBaseMode = "vector",
+  globeBlend = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -208,7 +289,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
     onPickCoordsRef.current = onPickCoords;
   }, [onPickCoords]);
 
-  const [baseMode, setBaseMode] = useState<BaseLayerMode>("vector");
+  const [baseMode, setBaseMode] = useState<BaseLayerMode>(defaultBaseMode);
   const [showEvents, setShowEvents] = useState<boolean>(true);
   const [showStations, setShowStations] = useState<boolean>(true);
   const [showRadar, setShowRadar] = useState<boolean>(!pickerMode && !enableWeatherEffects);
@@ -219,21 +300,27 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
   const [radarPlaying, setRadarPlaying] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [activeRegion, setActiveRegion] = useState<string>("All India");
+  const [globeZoomVal, setGlobeZoomVal] = useState<number>(globeBlend ? 4.3 : 4.5);
+  const clipPathId = `mp-india-clip-${useId().replace(/:/g, "")}`;
+  const clipPathElRef = useRef<SVGPathElement | null>(null);
 
   // Initialize Leaflet map once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      center: pickerMode && pickedCoords ? [pickedCoords.lat, pickedCoords.lon] : [22.35, 80.2],
-      zoom: pickerMode && pickedCoords ? 11 : 4.5,
+      center: pickerMode && pickedCoords ? [pickedCoords.lat, pickedCoords.lon] : globeBlend ? [22.2, 82.6] : [22.2, 82.0],
+      zoom: pickerMode && pickedCoords ? 11 : globeBlend ? 4.3 : 4.5,
       minZoom: 3,
       maxZoom: pickerMode ? 18 : 16,
-      zoomSnap: 0.25,
+      zoomSnap: globeBlend ? 0.1 : 0.25,
       zoomDelta: 0.5,
       zoomControl: false,
+      attributionControl: !globeBlend,
     });
-    L.control.zoom({ position: "bottomright" }).addTo(map);
+    if (!globeBlend) {
+      L.control.zoom({ position: "bottomright" }).addTo(map);
+    }
 
     if (!map.getPane("labelsPane")) {
       const lblPane = map.createPane("labelsPane");
@@ -243,6 +330,62 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
     if (!map.getPane("eventsPane")) {
       const pane = map.createPane("eventsPane");
       pane.style.zIndex = "620";
+    }
+
+    let globeHaloPoly: L.Polygon | null = null;
+    let globeOutlinePoly: L.Polygon | null = null;
+    const syncGlobeClip = () => {
+      if (!globeBlend) return;
+      const tilePane = map.getPane("tilePane");
+      const pathEl = clipPathElRef.current;
+      if (!tilePane || !pathEl) return;
+      if (map.getZoom() <= 6.5) {
+        const d = INDIA_ALL_POLYGONS.map((poly) => {
+          const pts = poly.map(([lat, lon]) => map.latLngToLayerPoint([lat, lon]));
+          return `M${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join("L")}Z`;
+        }).join(" ");
+        pathEl.setAttribute("d", d);
+        tilePane.style.clipPath = `url(#${clipPathId})`;
+      } else {
+        tilePane.style.clipPath = "";
+      }
+    };
+    const clearGlobeClip = () => {
+      if (!globeBlend) return;
+      const tilePane = map.getPane("tilePane");
+      if (tilePane) tilePane.style.clipPath = "";
+    };
+    const handleGlobeZoom = () => {
+      if (globeBlend) {
+        setGlobeZoomVal(map.getZoom());
+        syncGlobeClip();
+      }
+    };
+
+    if (globeBlend) {
+      map.fitBounds(INDIA_GLOBE_BOUNDS, { padding: [10, 10], maxZoom: 4.6, animate: false });
+      // Double-stroke glowing cyan-white India mainland + Andaman & Nicobar + Lakshadweep islands
+      globeHaloPoly = L.polygon(INDIA_ALL_POLYGONS, {
+        pane: "labelsPane",
+        color: "#38bdf8",
+        weight: 6,
+        opacity: 0.44,
+        fillColor: "#0ea5e9",
+        fillOpacity: 0.05,
+        interactive: false,
+      }).addTo(map);
+      globeOutlinePoly = L.polygon(INDIA_ALL_POLYGONS, {
+        pane: "labelsPane",
+        color: "#f0f9ff",
+        weight: 2.0,
+        opacity: 0.96,
+        fillOpacity: 0,
+        interactive: false,
+      }).addTo(map);
+      map.on("zoomstart", clearGlobeClip);
+      map.on("viewreset zoomend moveend resize", syncGlobeClip);
+      map.on("zoomend", handleGlobeZoom);
+      setTimeout(syncGlobeClip, 80);
     }
 
     const stationsLayer = L.layerGroup().addTo(map);
@@ -274,6 +417,13 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
     }
 
     return () => {
+      if (globeBlend) {
+        map.off("zoomstart", clearGlobeClip);
+        map.off("viewreset zoomend moveend resize", syncGlobeClip);
+        map.off("zoomend", handleGlobeZoom);
+        globeHaloPoly?.remove();
+        globeOutlinePoly?.remove();
+      }
       resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
@@ -349,7 +499,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
     layer.bringToBack();
     baseLayerRef.current = layer;
 
-    if (baseMode === "satellite") {
+    if (baseMode === "satellite" && !globeBlend) {
       const bordersUrl =
         "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
       const borders = L.tileLayer(bordersUrl, {
@@ -476,7 +626,14 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
     markerByIdRef.current.clear();
     if (!showEvents) return;
 
-    const renderList = enableWeatherEffects ? selectRepresentativeEvents(events) : events;
+    const bucketFactor = globeBlend
+      ? globeZoomVal <= 5.2
+        ? 0.78
+        : globeZoomVal <= 6.5
+        ? 1.7
+        : 3.4
+      : 2.8;
+    const renderList = enableWeatherEffects ? selectRepresentativeEvents(events, bucketFactor) : events;
 
     renderList.forEach((ev) => {
       const catColor = CATEGORY_META[ev.event_category]?.color || "#0284c7";
@@ -485,9 +642,11 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
       const isSevere = ev.severity === "Severe" && !isFlagged && !isDuplicate;
 
       if (enableWeatherEffects) {
-        const badgeHtml = ev.marker_badge
-          ? `<span class="mp-wx-badge">${ev.marker_badge.replace(/</g, "&lt;")}</span>`
-          : "";
+        const showBadge = !globeBlend || globeZoomVal >= 5.25;
+        const badgeHtml =
+          showBadge && ev.marker_badge
+            ? `<span class="mp-wx-badge">${ev.marker_badge.replace(/</g, "&lt;")}</span>`
+            : "";
         const haloHtml =
           isSevere || ev.severity === "High"
             ? `<span class="mp-wx-halo" style="background:${catColor};"></span>`
@@ -560,12 +719,16 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
         pendingRedirectCatRef.current = null;
         map.stop();
         map.closePopup();
-        map.flyToBounds(INDIA_FULL_BOUNDS, {
-          paddingTopLeft: sideControls ? [18, 18] : [16, 68],
-          paddingBottomRight: sideControls ? [18, 18] : [16, 44],
-          maxZoom: 6,
-          duration: 0.65,
-        });
+        if (globeBlend) {
+          map.flyToBounds(INDIA_GLOBE_BOUNDS, { padding: [10, 10], maxZoom: 4.6, duration: 0.65 });
+        } else {
+          map.flyToBounds(INDIA_FULL_BOUNDS, {
+            paddingTopLeft: sideControls ? [18, 18] : [16, 68],
+            paddingBottomRight: sideControls ? [18, 18] : [16, 44],
+            maxZoom: 6,
+            duration: 0.65,
+          });
+        }
       } else if (renderList.length > 0 && renderList.every((e) => e.event_category === pendingCat)) {
         pendingRedirectCatRef.current = null;
         const top = pickHighestPriorityEvent(renderList);
@@ -581,7 +744,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
         }
       }
     }
-  }, [events, showEvents, pickerMode, enableWeatherEffects, onSelectEvent]);
+  }, [events, showEvents, pickerMode, enableWeatherEffects, onSelectEvent, globeZoomVal, globeBlend]);
 
   // Animated Citizen Pin marker + optional GPS accuracy ring in Citizen Portal
   useEffect(() => {
@@ -653,6 +816,19 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
 
   const jumpRegion = (region: string) => {
     setActiveRegion(region);
+    if (globeBlend && mapRef.current) {
+      const map = mapRef.current;
+      map.stop();
+      map.closePopup();
+      if (region === "All India") {
+        map.flyToBounds(INDIA_GLOBE_BOUNDS, { padding: [10, 10], maxZoom: 4.6, duration: 0.65 });
+        return;
+      }
+      if (region === "Islands") {
+        map.flyToBounds(INDIA_ISLANDS_BOUNDS, { padding: [20, 20], maxZoom: 5.4, duration: 0.65 });
+        return;
+      }
+    }
     const target = REGION_BOUNDS[region];
     if (target && mapRef.current) {
       mapRef.current.stop();
@@ -678,12 +854,16 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
       onCategoryFilterChange("");
     }
 
-    map.flyToBounds(INDIA_FULL_BOUNDS, {
-      paddingTopLeft: sideControls ? [18, 18] : [16, 68],
-      paddingBottomRight: sideControls ? [18, 18] : [16, 44],
-      maxZoom: 6,
-      duration: 0.65,
-    });
+    if (globeBlend) {
+      map.flyToBounds(INDIA_GLOBE_BOUNDS, { padding: [10, 10], maxZoom: 4.6, duration: 0.65 });
+    } else {
+      map.flyToBounds(INDIA_FULL_BOUNDS, {
+        paddingTopLeft: sideControls ? [18, 18] : [16, 68],
+        paddingBottomRight: sideControls ? [18, 18] : [16, 44],
+        maxZoom: 6,
+        duration: 0.65,
+      });
+    }
   };
 
   const currentRadarTime = radarFrames[radarIndex]?.time
@@ -907,14 +1087,18 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
       >
         {/* Dedicated Left Control Panel — sleek atmospheric dock completely outside the map */}
         <aside
-          className={`relative flex shrink-0 flex-col justify-between overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 ${
+          className={`relative flex shrink-0 flex-col justify-between overflow-y-auto rounded-2xl border p-2 backdrop-blur-md ${
+            globeBlend
+              ? "border-sky-400/25 bg-white/75 shadow-xl dark:border-sky-400/20 dark:bg-slate-900/55"
+              : "border-slate-200/90 bg-white/95 shadow-sm dark:border-slate-800 dark:bg-slate-900/95"
+          } ${
             isFullscreen ? "w-full md:h-full md:w-60" : `w-full md:w-56 ${heightClass}`
           }`}
         >
           {/* Subtle top aurora accent */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-500 via-indigo-500 to-teal-400 opacity-85" />
 
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {/* Fit & Region Quick-Jump */}
             <div>
               <div className="mb-1 flex items-center justify-between">
@@ -934,8 +1118,8 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
             </div>
 
             {/* Incident Category Selector with Animated Weather Icons */}
-            <div className="border-t border-slate-100 pt-1.5 dark:border-slate-800/90">
-              <div className="mb-1 flex items-center justify-between">
+            <div className="border-t border-slate-100 pt-1 dark:border-slate-800/90">
+              <div className="mb-0.5 flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   Incidents
                 </span>
@@ -947,7 +1131,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
             </div>
 
             {/* Map Terrain & Base Layer */}
-            <div className="border-t border-slate-100 pt-1.5 dark:border-slate-800/90">
+            <div className="border-t border-slate-100 pt-1 dark:border-slate-800/90">
               <div className="mb-1 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   <Layers className="h-3 w-3 text-indigo-400" /> Terrain &amp; Style
@@ -956,7 +1140,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
                   type="button"
                   onClick={() => setIsFullscreen((f) => !f)}
                   title={isFullscreen ? "Exit Fullscreen" : "Fullscreen Map"}
-                  className="rounded-md p-1 text-slate-500 transition hover:bg-slate-100 hover:text-indigo-500 dark:text-slate-400 dark:hover:bg-slate-800"
+                  className="rounded-md p-0.5 text-slate-500 transition hover:bg-slate-100 hover:text-indigo-500 dark:text-slate-400 dark:hover:bg-slate-800"
                 >
                   {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
                 </button>
@@ -967,7 +1151,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
             </div>
 
             {/* Weather Effects & Overlay Toggles */}
-            <div className="border-t border-slate-100 pt-1.5 dark:border-slate-800/90">
+            <div className="border-t border-slate-100 pt-1 dark:border-slate-800/90">
               <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Weather &amp; Layers
               </div>
@@ -976,22 +1160,72 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
           </div>
         </aside>
 
-        {/* Unobstructed Map Canvas */}
+        {/* Unobstructed Map Canvas — Moving 3D Satellite Earth behind a Glassmorphic Seasonal-style Container with crisp India Map */}
         <div
           className={
             isFullscreen
               ? "relative isolate min-h-[380px] flex-1 select-none overflow-hidden rounded-2xl border border-slate-300 bg-slate-950 shadow-inner dark:border-slate-700"
+              : globeBlend
+              ? `relative isolate flex min-h-[460px] flex-1 select-none items-center justify-center overflow-hidden rounded-2xl bg-transparent ${heightClass}`
               : `relative isolate min-h-[420px] flex-1 select-none overflow-hidden rounded-2xl border border-slate-200 shadow-sm dark:border-slate-800 ${heightClass}`
           }
         >
-          <div ref={containerRef} className="h-full w-full" />
-          {enableWeatherEffects && (
-            <WeatherMapFXOverlay
-              map={mapInstance}
-              events={showEvents ? events : []}
-              enabled={showWeatherFx}
-              darkMode={darkMode}
-            />
+          {globeBlend && (
+            <svg className="pointer-events-none absolute h-0 w-0" aria-hidden="true">
+              <defs>
+                <clipPath id={clipPathId} clipPathUnits="userSpaceOnUse">
+                  <path ref={clipPathElRef} />
+                </clipPath>
+              </defs>
+            </svg>
+          )}
+          {globeBlend && !isFullscreen && (
+            <AdminGlobeBackdrop darkMode={darkMode} sphereScale={0.48} atmosOnly={false} />
+          )}
+
+          <div
+            className={
+              globeBlend && !isFullscreen
+                ? "relative z-10 h-full w-full overflow-hidden rounded-2xl border border-cyan-300/40 bg-white/15 shadow-[0_18px_50px_rgba(14,165,233,0.22)] backdrop-blur-[1.5px] dark:border-cyan-400/30 dark:bg-slate-950/20"
+                : "relative z-10 h-full w-full"
+            }
+          >
+            <div ref={containerRef} className={`h-full w-full ${globeBlend ? "!bg-transparent" : ""}`} />
+            {enableWeatherEffects && (
+              <WeatherMapFXOverlay
+                map={mapInstance}
+                events={showEvents ? events : []}
+                enabled={showWeatherFx}
+                darkMode={darkMode}
+              />
+            )}
+          </div>
+
+          {globeBlend && (
+            <div
+              onMouseDown={stopHudEvent}
+              onDoubleClick={stopHudEvent}
+              onWheel={stopHudEvent}
+              className="absolute bottom-3 right-3 z-[450] flex flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white/85 text-slate-800 shadow-lg backdrop-blur-md dark:border-sky-400/25 dark:bg-slate-900/75 dark:text-sky-100"
+            >
+              <button
+                type="button"
+                onClick={() => mapRef.current?.zoomIn()}
+                title="Zoom In"
+                className="p-2 transition hover:bg-sky-500/20 active:scale-95"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <div className="h-px bg-slate-200/70 dark:bg-sky-400/20" />
+              <button
+                type="button"
+                onClick={() => mapRef.current?.zoomOut()}
+                title="Zoom Out"
+                className="p-2 transition hover:bg-sky-500/20 active:scale-95"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+            </div>
           )}
         </div>
       </div>
