@@ -57,6 +57,7 @@ export interface WeatherEvent {
   severity: SeverityLevel;
   telemetry_snapshot: TelemetrySnapshot;
   admin_notes: string | null;
+  marker_badge?: string;
 }
 
 export interface CityInfo {
@@ -177,4 +178,76 @@ export interface AuditLog {
   target_id: string | null;
   details: string;
   created_at: string;
+}
+
+export type SeasonId = "All" | "Summer" | "Monsoon" | "Post-Monsoon" | "Winter";
+
+export interface HistoricalEvent {
+  id: string;
+  title: string;
+  summary: string;
+  season: "Summer" | "Monsoon" | "Post-Monsoon" | "Winter";
+  event_category: EventCategory;
+  event_date: string;
+  month_num: number;
+  city: string;
+  state: string;
+  region: string;
+  latitude: number;
+  longitude: number;
+  source_name: string;
+  source_url: string | null;
+  record_kind: "archive_weather" | "disaster_impact";
+  severity: SeverityLevel;
+  deaths_reported: number;
+  affected_reported: number;
+  damage_summary: string;
+  peak_temp_c: number | null;
+  min_temp_c: number | null;
+  rain_mm: number | null;
+  wind_kmh: number | null;
+}
+
+export interface SeasonDefinition {
+  id: "Summer" | "Monsoon" | "Post-Monsoon" | "Winter";
+  label: string;
+  months: number[];
+  typical_hazards: string[];
+  summary: string;
+  precautions: {
+    before: string[];
+    during: string[];
+    rescue_and_helplines: string[];
+  };
+}
+
+export interface HistoricalResponse {
+  items: HistoricalEvent[];
+  kpis: {
+    total_records: number;
+    total_deaths: number;
+    total_affected: number;
+    states_affected: number;
+    max_temp: number | null;
+    min_temp: number | null;
+    max_rain: number | null;
+    max_wind: number | null;
+  };
+  monthly_timeline: Array<{ month: string; events: number; deaths: number }>;
+  top_states: Array<{
+    state: string;
+    region: string;
+    events: number;
+    deaths: number;
+    affected: number;
+  }>;
+  top_rescue_stations: Array<{ city: string; state: string; episodes: number }>;
+  by_region: Array<{
+    region: string;
+    total: number;
+    deaths: number;
+    affected: number;
+    categories: Array<{ category: EventCategory; count: number }>;
+  }>;
+  precautions: SeasonDefinition[];
 }

@@ -4,6 +4,7 @@ import type {
   CityInfo,
   CityTelemetry,
   FilterState,
+  HistoricalResponse,
   MLAnalyzeResponse,
   SourceConnector,
   VerificationStatus,
@@ -68,7 +69,11 @@ export const api = {
     }>("/api/health"),
 
   getGeoIndia: () =>
-    apiFetch<{ states: Record<string, CityInfo[]>; telemetry: CityTelemetry[] }>("/api/geo/india"),
+    apiFetch<{
+      states: Record<string, CityInfo[]>;
+      telemetry: CityTelemetry[];
+      map_config?: { carto_api_key?: string };
+    }>("/api/geo/india"),
 
   getEvents: (filters: Partial<FilterState>, limit = 150, offset = 0) =>
     apiFetch<{ items: WeatherEvent[]; total: number }>(`/api/events${buildQuery(filters, { limit, offset })}`),
@@ -166,4 +171,28 @@ export const api = {
     apiFetch<{ logs: AuditLog[] }>("/api/admin/audit-logs", {
       headers: authHeaders(),
     }),
+
+  getHistorical: (params: {
+    season?: string;
+    region?: string;
+    state?: string;
+    category?: string;
+    record_kind?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && String(v).trim() !== "") {
+        qs.set(k, String(v));
+      }
+    });
+    const q = qs.toString();
+    return apiFetch<HistoricalResponse>(`/api/historical${q ? `?${q}` : ""}`);
+  },
+
+  syncHistorical: () =>
+    apiFetch<{ status: string; results: Record<string, unknown>; timestamp: string }>(
+      "/api/historical/sync",
+      { method: "POST" }
+    ),
 };

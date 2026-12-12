@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BrainCircuit,
+  CalendarRange,
   CloudRainWind,
   LayoutDashboard,
   Megaphone,
@@ -14,9 +15,10 @@ import { CitizenPortalView } from "./components/CitizenPortalView";
 import { DashboardView } from "./components/DashboardView";
 import { EventDetailModal } from "./components/EventDetailModal";
 import { MLLabView } from "./components/MLLabView";
-import type { AnalyticsResponse, CityInfo, FilterState, WeatherEvent } from "./types";
+import { SeasonalHistoryView } from "./components/SeasonalHistoryView";
+import type { AnalyticsResponse, CityInfo, CityTelemetry, FilterState, WeatherEvent } from "./types";
 
-type ActiveTab = "dashboard" | "report" | "ml" | "admin";
+type ActiveTab = "dashboard" | "seasonal" | "report" | "ml" | "admin";
 
 export function App() {
   const [tab, setTab] = useState<ActiveTab>("dashboard");
@@ -29,6 +31,8 @@ export function App() {
   const [totalEvents, setTotalEvents] = useState<number>(0);
   const [analytics, setAnalytics] = useState<AnalyticsResponse | null>(null);
   const [statesCatalog, setStatesCatalog] = useState<Record<string, CityInfo[]>>({});
+  const [telemetry, setTelemetry] = useState<CityTelemetry[]>([]);
+  const [cartoApiKey, setCartoApiKey] = useState<string>("");
   const [mlAccuracy, setMlAccuracy] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [sseConnected, setSseConnected] = useState<boolean>(false);
@@ -60,13 +64,19 @@ export function App() {
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      const [evRes, anRes] = await Promise.all([
+      const [evRes, anRes, geoRes] = await Promise.all([
         api.getEvents(filters, 180, 0),
         api.getAnalytics(filters),
+        api.getGeoIndia(),
       ]);
       setEvents(evRes.items);
       setTotalEvents(evRes.total);
       setAnalytics(anRes);
+      setStatesCatalog(geoRes.states);
+      setTelemetry(geoRes.telemetry);
+      if (geoRes.map_config?.carto_api_key) {
+        setCartoApiKey(geoRes.map_config.carto_api_key);
+      }
     } catch {
       // handle silently on transient network
     } finally {
@@ -76,34 +86,35 @@ export function App() {
 
   useEffect(() => {
     api
-      .getGeoIndia()
-      .then((res) => setStatesCatalog(res.states))
-      .catch(() => {});
-    api
       .getHealth()
       .then((res) => setMlAccuracy(res.ml_model.cv_accuracy))
       .catch(() => {});
   }, []);
 
+  const fetchRef = useRef(fetchDashboardData);
+  useEffect(() => {
+    fetchRef.current = fetchDashboardData;
+  }, [fetchDashboardData]);
+
   useEffect(() => {
     fetchDashboardData();
   }, [fetchDashboardData]);
 
-  // Real-time SSE listener
+  // Real-time SSE listener (mounted once; reads latest fetchRef)
   useEffect(() => {
     const es = new EventSource("/api/stream");
     es.addEventListener("connected", () => setSseConnected(true));
     es.addEventListener("new_event", () => {
-      fetchDashboardData();
+      fetchRef.current();
     });
     es.addEventListener("event_updated", () => {
-      fetchDashboardData();
+      fetchRef.current();
     });
     es.addEventListener("event_deleted", () => {
-      fetchDashboardData();
+      fetchRef.current();
     });
     es.addEventListener("pipeline_sync", () => {
-      fetchDashboardData();
+      fetchRef.current();
     });
     es.onerror = () => {
       setSseConnected(false);
@@ -111,12 +122,12 @@ export function App() {
     return () => {
       es.close();
     };
-  }, [fetchDashboardData]);
+  }, []);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/85">
+      <header className="sticky top-0 z-[900] border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/85">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-sky-600 to-indigo-600 text-white shadow-sm">
@@ -143,6 +154,12 @@ export function App() {
               onClick={() => setTab("dashboard")}
               icon={<LayoutDashboard className="h-3.5 w-3.5" />}
               label="Analytics Dashboard"
+            />
+            <NavTab
+              active={tab === "seasonal"}
+              onClick={() => setTab("seasonal")}
+              icon={<CalendarRange className="h-3.5 w-3.5" />}
+              label="Seasonal & History"
             />
             <NavTab
               active={tab === "report"}
@@ -189,6 +206,8 @@ export function App() {
             totalEvents={totalEvents}
             analytics={analytics}
             statesCatalog={statesCatalog}
+            telemetry={telemetry}
+            cartoApiKey={cartoApiKey}
             filters={filters}
             setFilters={setFilters}
             darkMode={darkMode}
@@ -199,9 +218,18 @@ export function App() {
           />
         )}
 
+        {tab === "seasonal" && (
+          <SeasonalHistoryView
+            statesCatalog={statesCatalog}
+            cartoApiKey={cartoApiKey}
+            darkMode={darkMode}
+          />
+        )}
+
         {tab === "report" && (
           <CitizenPortalView
             statesCatalog={statesCatalog}
+            cartoApiKey={cartoApiKey}
             darkMode={darkMode}
             onReportCreated={fetchDashboardData}
           />

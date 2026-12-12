@@ -1,49 +1,18 @@
 ---
-milestone: MausamPulse v1.0
-version: 1.0.0
-updated: 2026-12-06T17:18:00+05:30
+milestone: MausamPulse v2.0 (Real-Data & Advanced GIS)
+version: 2.0.0
+updated: 2026-12-06T18:40:00+05:30
 ---
 
 # Roadmap
 
-> **Current Phase:** 4 - Verification & Launch
+> **Current Phase:** 5 - Real-Data Ingestion & Advanced Meteorological Map
 > **Status:** complete
 
-## Must-Haves (from SPEC)
+## Must-Haves (v2.0 Upgrade)
 
-- [x] Centralized SQLite WAL database with India weather events, connectors, and audit logs
-- [x] Trained `scikit-learn` event categorizer (7 categories) + misinformation risk + `RapidFuzz` duplicate detector
-- [x] Free live ingestion engine (Open-Meteo India + RSS + `#IMD` stream + Citizen uploads + SSE)
-- [x] Classy React + Tailwind + Leaflet + Recharts Dashboard, Citizen Portal, ML Lab & Admin Panel
-- [x] Full pytest + frontend build + live server verification
-
----
-
-## Phases
-
-### Phase 1: Backend Foundation & ML Engine
-**Status:** ✅ Complete
-**Objective:** FastAPI app, SQLite WAL schema, India cities/states geospatial catalog, `scikit-learn` classifier, `RapidFuzz` deduplicator, and credibility/telemetry cross-verifier.
-
-### Phase 2: Real-Time Ingestion, Connectors & Admin API
-**Status:** ✅ Complete
-**Objective:** Open-Meteo live India fetcher, public RSS fetcher, `#IMD` social stream generator, bulk dataset import/export, SSE stream, citizen upload endpoint, and Admin auth/moderation APIs.
-
-### Phase 3: Frontend Dashboard, Map, Citizen Portal, ML Lab & Admin Panel
-**Status:** ✅ Complete
-**Objective:** React + Vite + Tailwind + Leaflet + Recharts frontend with light/dark mode, multi-facet filters, real-time SSE ticker, India geo-map, Citizen Report submission, ML Inspector Lab, and Admin Console.
-
-### Phase 4: Verification, Testing & Polish
-**Status:** ✅ Complete
-**Objective:** `pytest` API & ML tests, Vite production build, live server verification.
-
----
-
-## Progress Summary
-
-| Phase | Status | Complete |
-|-------|--------|----------|
-| 1 | ✅ | 100% |
-| 2 | ✅ | 100% |
-| 3 | ✅ | 100% |
-| 4 | ✅ | 100% |
+- [x] 36-State/UT India geo-catalog (at least 1 city per Indian State & Union Territory)
+- [x] Zero fake/demo seed data; real live ingestion from Open-Meteo, Google News IMD RSS, GDACS RSS, and Mastodon `#IMD` RSS
+- [x] Advanced `IndiaWeatherMap` with RainViewer live animated precipitation radar, Esri Satellite / OpenTopoMap / CARTO base layers, live station telemetry pills, region quick-jump, and fullscreen mode
+- [x] Clean UI polish without fake SVG placeholders, plus live 36-State telemetry strip
+- [x] Updated pytest suite + Vite build + live verification against real APIs

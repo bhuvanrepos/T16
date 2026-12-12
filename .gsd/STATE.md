@@ -1,30 +1,33 @@
 ---
-updated: 2026-12-06T17:18:00+05:30
+updated: 2026-12-12T17:50:00+05:30
 ---
 
 # Project State
 
 ## Current Position
 
-**Milestone:** MausamPulse v1.0
-**Phase:** 4 - Verification & Launch
-**Status:** complete
+**Milestone:** MausamPulse v2.1 (Seasonal Weather FX & Historical Atlas)
+**Phase:** Complete — Atmospheric WeatherMapFXOverlay live on Seasonal & History map
+**Status:** active
 
 ## Last Action
 
-Completed full-stack implementation, production frontend build, backend pytest verification, and started live server on `http://127.0.0.1:8000`.
+- Created `frontend/src/components/WeatherMapFXOverlay.tsx` using native HTML5 Canvas (`requestAnimationFrame`) projected onto Leaflet coordinates (`latLngToContainerPoint`) with spatial cell clustering (max 36 visible cells) for crisp 60 FPS performance.
+- Implemented localized micro-animations for all 7 disaster categories (`Rainfall`, `Flooding` water ripples, `Heatwaves` thermal shimmer + radial glow, `Strong Winds` curved flow trails, `Thunderstorms` rain + micro-lightning, `Dust Storms`, `Fog` mist clouds).
+- Wired `enableWeatherEffects` + `Weather FX` toggle button into `IndiaWeatherMap.tsx` and enabled it exclusively on `SeasonalHistoryView.tsx` (leaving Page 1 Live Dashboard map untouched).
+- Rebuilt frontend production bundle (`dist/assets/index-DXJKBubC.js`, `17.92s`).
 
 ## Next Steps
 
-1. Open `http://127.0.0.1:8000` in the browser to explore the Dashboard, Citizen Portal, ML Lab, and Admin Panel.
+1. Hard-refresh `http://127.0.0.1:8000` (`Ctrl + Shift + R`) and switch to **Seasonal & History** to test Summer heat shimmer, Monsoon rain/flood ripples, Post-Monsoon wind streamlines, and Winter fog wisps.
+2. Let user decide whether to keep Page 1 clean or add FX there later.
 
 ## Active Decisions
 
 | Decision | Choice | Made | Affects |
 |----------|--------|------|---------|
-| Backend | FastAPI + SQLite WAL + scikit-learn + RapidFuzz | 2026-12-06 | Phases 1-2 |
-| Frontend | React 18 + Vite + TypeScript + Tailwind + Leaflet + Recharts | 2026-12-06 | Phase 3 |
-| Free Data APIs | Open-Meteo (no key) + OpenStreetMap/CartoDB + Public RSS | 2026-12-06 | Phases 2-3 |
+| Seasonal Map FX | Native HTML5 Canvas + `latLngToContainerPoint` + spatial clustering (`<= 36` cells) | 2026-12-12 | `WeatherMapFXOverlay.tsx`, `SeasonalHistoryView.tsx` |
+| Page Isolation | `enableWeatherEffects={false}` default on `IndiaWeatherMap`; enabled only on Page 2 | 2026-12-12 | `DashboardView.tsx` unchanged |
 
 ## Blockers
 

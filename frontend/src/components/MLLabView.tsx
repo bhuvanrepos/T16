@@ -99,7 +99,10 @@ export const MLLabView: React.FC<MLLabViewProps> = ({ statesCatalog }) => {
           </div>
         </div>
 
-        {/* Presets */}
+        {/* Dry-Run Evaluation Scenarios */}
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          Dry-Run Evaluation Scenarios (Read-Only — Does Not Modify Live Database)
+        </div>
         <div className="mb-4 flex flex-wrap gap-2">
           {PRESETS.map((p) => (
             <button

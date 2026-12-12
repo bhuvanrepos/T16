@@ -18,9 +18,9 @@ from pydantic import BaseModel, Field
 
 from backend.auth import create_access_token, require_admin, verify_admin_credentials
 from backend.config import (
+    CARTO_API_KEY,
     EVENT_CATEGORIES,
     FRONTEND_DIST_DIR,
-    SAMPLE_MEDIA_DIR,
     SOURCE_TYPES,
     UPLOADS_DIR,
     VERIFICATION_STATUSES,
@@ -41,13 +41,16 @@ from backend.database import (
     utc_now_iso,
 )
 from backend.geo_india import get_states_and_cities, resolve_location
+from backend.historical import query_historical_events, sync_all_historical
 from backend.ingestion import (
     SSE_HUB,
-    ingest_imd_social_batch,
+    bootstrap_real_data_if_empty,
     ingest_single_record,
-    seed_initial_data,
+    sync_all_real_sources,
+    sync_gdacs_rss,
+    sync_google_news_imd,
+    sync_mastodon_imd,
     sync_open_meteo_india,
-    sync_public_rss,
 )
 from backend.ml_engine import MODEL_VERSION, get_ml_engine
 
@@ -58,13 +61,16 @@ START_TIME = time.time()
 async def lifespan(_app: FastAPI):
     init_db()
     get_ml_engine()
-    seed_initial_data()
+    await bootstrap_real_data_if_empty()
+    hist = query_historical_events(limit=1)
+    if hist["kpis"]["total_records"] == 0:
+        await sync_all_historical()
     yield
 
 
 app = FastAPI(
     title="MausamPulse — National Weather Big Data Analytics Platform",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -77,7 +83,6 @@ app.add_middleware(
 )
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
-app.mount("/media", StaticFiles(directory=str(SAMPLE_MEDIA_DIR)), name="media")
 
 
 # ────────────────────────────── Schemas ──────────────────────────────
@@ -160,7 +165,35 @@ def geo_india() -> dict[str, Any]:
     return {
         "states": get_states_and_cities(),
         "telemetry": get_all_city_telemetry(),
+        "map_config": {
+            "carto_api_key": CARTO_API_KEY,
+        },
     }
+
+
+@app.get("/api/historical")
+def get_historical(
+    season: Optional[str] = None,
+    region: Optional[str] = None,
+    state: Optional[str] = None,
+    category: Optional[str] = None,
+    record_kind: Optional[str] = None,
+    limit: int = Query(300, ge=1, le=1000),
+) -> dict[str, Any]:
+    return query_historical_events(
+        season=season,
+        region=region,
+        state=state,
+        category=category,
+        record_kind=record_kind,
+        limit=limit,
+    )
+
+
+@app.post("/api/historical/sync")
+async def trigger_historical_sync() -> dict[str, Any]:
+    res = await sync_all_historical()
+    return {"status": "synced", "results": res, "timestamp": utc_now_iso()}
 
 
 @app.get("/api/events")
@@ -489,14 +522,19 @@ def ml_analyze(req: MLAnalyzeRequest) -> dict[str, Any]:
 
 @app.post("/api/ingest/sync")
 async def trigger_live_sync(req: SyncRequest) -> dict[str, Any]:
-    results: dict[str, Any] = {}
-    if req.mode in ("all", "open_meteo"):
-        results["open_meteo"] = await sync_open_meteo_india()
-    if req.mode in ("all", "rss"):
-        results["rss"] = await sync_public_rss()
-    if req.mode in ("all", "social"):
-        batch = ingest_imd_social_batch(count=3)
-        results["social_imd"] = {"ingested": len(batch), "ids": [e["id"] for e in batch]}
+    if req.mode == "all":
+        results = await sync_all_real_sources()
+    elif req.mode == "open_meteo":
+        results = {"open_meteo": await sync_open_meteo_india()}
+    elif req.mode == "rss":
+        results = {
+            "google_news_imd": await sync_google_news_imd(),
+            "gdacs_rss": await sync_gdacs_rss(),
+        }
+    elif req.mode == "social":
+        results = {"mastodon_imd": await sync_mastodon_imd()}
+    else:
+        results = await sync_all_real_sources()
     return {"status": "synced", "results": results, "timestamp": utc_now_iso()}
 
 
@@ -646,7 +684,7 @@ if FRONTEND_DIST_DIR.exists():
 
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str):
-        if full_path.startswith("api/") or full_path.startswith("uploads/") or full_path.startswith("media/"):
+        if full_path.startswith("api/") or full_path.startswith("uploads/"):
             raise HTTPException(status_code=404, detail="Not found")
         candidate = FRONTEND_DIST_DIR / full_path
         if full_path and candidate.is_file():

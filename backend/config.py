@@ -4,18 +4,21 @@ import os
 import secrets
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 BASE_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BASE_DIR.parent
+load_dotenv(ROOT_DIR / ".env")
+
+CARTO_API_KEY = os.getenv("CARTO_API_KEY", "")
 DB_PATH = Path(os.getenv("MAUSAMPULSE_DB_PATH", str(BASE_DIR / "mausampulse.db")))
 MODELS_DIR = BASE_DIR / "models"
 UPLOADS_DIR = BASE_DIR / "uploads"
-SAMPLE_MEDIA_DIR = BASE_DIR / "sample_media"
 FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
 SECRET_FILE = BASE_DIR / ".auth_secret"
 
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-SAMPLE_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 EVENT_CATEGORIES = [
     "Rainfall",

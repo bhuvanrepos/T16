@@ -13,26 +13,38 @@ def client(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("MAUSAMPULSE_DB_PATH", str(test_db))
 
     import backend.config as cfg
-    import backend.database as db
     import backend.ingestion as ing
     import backend.main as app_mod
 
     monkeypatch.setattr(cfg, "DB_PATH", test_db)
-    monkeypatch.setattr(db, "DB_PATH", test_db)
-    monkeypatch.setattr(ing, "DB_PATH", test_db)
+
+    # Keep unit tests offline-deterministic by skipping live external HTTP calls on startup
+    async def _noop_bootstrap(*_args, **_kwargs):
+        ing.ensure_connectors_registered(db_path=test_db)
+
+    monkeypatch.setattr(app_mod, "bootstrap_real_data_if_empty", _noop_bootstrap)
+
+    async def _noop_hist(*_args, **_kwargs):
+        return {}
+
+    monkeypatch.setattr(app_mod, "sync_all_historical", _noop_hist)
 
     with TestClient(app_mod.app) as c:
         yield c
 
 
-def test_health_and_seeded_events(client: TestClient):
+def test_health_and_36_state_geo_catalog(client: TestClient):
     res = client.get("/api/health")
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
-    assert body["total_events"] >= 35
+    assert body["total_events"] == 0  # Zero fake seed records on empty DB
     assert body["ml_model"]["cv_accuracy"] >= 0.75
     assert len(body["ml_model"]["categories"]) == 7
+
+    geo = client.get("/api/geo/india")
+    assert geo.status_code == 200
+    assert len(geo.json()["states"]) >= 36  # All 28 States + 8 UTs
 
 
 def test_ml_classification_all_seven_categories(client: TestClient):
@@ -66,7 +78,6 @@ def test_fake_report_flagged_and_duplicate_detected(client: TestClient):
     assert hoax_data["credibility"]["verification_status"] == "flagged"
     assert hoax_data["credibility"]["credibility_score"] < 45
 
-    # Citizen submission + near duplicate detection
     r1 = client.post(
         "/api/reports",
         data={
@@ -99,44 +110,22 @@ def test_fake_report_flagged_and_duplicate_detected(client: TestClient):
 
 
 def test_filtering_analytics_export_and_admin_workflow(client: TestClient):
-    # Filter by state & category
-    f = client.get("/api/events", params={"state": "Maharashtra", "category": "Rainfall"})
-    assert f.status_code == 200
-    assert f.json()["total"] >= 1
-
-    # Analytics
-    an = client.get("/api/analytics", params={"status": "verified"})
-    assert an.status_code == 200
-    assert an.json()["kpis"]["verified"] >= 1
-
-    # Export CSV
-    exp = client.get("/api/export", params={"format": "csv"})
-    assert exp.status_code == 200
-    assert "event_category" in exp.text
-
     # Admin auth check
     unauth = client.get("/api/admin/audit-logs")
     assert unauth.status_code == 401
 
     login = client.post(
         "/api/admin/login",
-        json={"email": os.getenv("MAUSAMPULSE_ADMIN_EMAIL", "admin@mausampulse.in"), "password": os.getenv("MAUSAMPULSE_ADMIN_PASSWORD", "IMD@Admin2026")},
+        json={
+            "email": os.getenv("MAUSAMPULSE_ADMIN_EMAIL", "admin@mausampulse.in"),
+            "password": os.getenv("MAUSAMPULSE_ADMIN_PASSWORD", "IMD@Admin2026"),
+        },
     )
     assert login.status_code == 200
     token = login.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    # Moderate an event
-    ev_id = client.get("/api/events", params={"limit": 1}).json()["items"][0]["id"]
-    mod = client.patch(
-        f"/api/admin/events/{ev_id}",
-        headers=headers,
-        json={"verification_status": "verified", "admin_notes": "Verified by IMD officer"},
-    )
-    assert mod.status_code == 200
-    assert mod.json()["event"]["verification_status"] == "verified"
-
-    # Bulk import
+    # Bulk import real dataset record
     imp = client.post(
         "/api/admin/import",
         headers=headers,
@@ -153,7 +142,41 @@ def test_filtering_analytics_export_and_admin_workflow(client: TestClient):
     )
     assert imp.status_code == 200
     assert imp.json()["imported"] == 1
+    ev_id = imp.json()["ids"][0]
+
+    # Filter & Analytics
+    f = client.get("/api/events", params={"state": "Kerala"})
+    assert f.status_code == 200
+    assert f.json()["total"] == 1
+
+    an = client.get("/api/analytics")
+    assert an.status_code == 200
+    assert an.json()["kpis"]["total"] == 1
+
+    exp = client.get("/api/export", params={"format": "csv"})
+    assert exp.status_code == 200
+    assert "event_category" in exp.text
+
+    mod = client.patch(
+        f"/api/admin/events/{ev_id}",
+        headers=headers,
+        json={"verification_status": "verified", "admin_notes": "Verified by IMD officer"},
+    )
+    assert mod.status_code == 200
+    assert mod.json()["event"]["verification_status"] == "verified"
 
     logs = client.get("/api/admin/audit-logs", headers=headers)
     assert logs.status_code == 200
     assert len(logs.json()["logs"]) >= 2
+
+
+def test_historical_seasonal_endpoint_and_precautions(client: TestClient):
+    res = client.get("/api/historical", params={"season": "Monsoon"})
+    assert res.status_code == 200
+    body = res.json()
+    assert "kpis" in body
+    assert "by_region" in body
+    assert len(body["monthly_timeline"]) == 12
+    assert len(body["precautions"]) == 4
+    season_ids = {p["id"] for p in body["precautions"]}
+    assert season_ids == {"Summer", "Monsoon", "Post-Monsoon", "Winter"}

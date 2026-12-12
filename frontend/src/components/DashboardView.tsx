@@ -20,10 +20,10 @@ import { CATEGORY_META, SEVERITY_CLASSES, SOURCE_LABELS, STATUS_META, formatIst 
 import type {
   AnalyticsResponse,
   CityInfo,
+  CityTelemetry,
   EventCategory,
   FilterState,
   SourceType,
-  VerificationStatus,
   WeatherEvent,
 } from "../types";
 import { AnalyticsCharts } from "./AnalyticsCharts";
@@ -34,6 +34,8 @@ interface DashboardViewProps {
   totalEvents: number;
   analytics: AnalyticsResponse | null;
   statesCatalog: Record<string, CityInfo[]>;
+  telemetry: CityTelemetry[];
+  cartoApiKey?: string;
   filters: FilterState;
   setFilters: React.Dispatch<React.SetStateAction<FilterState>>;
   darkMode: boolean;
@@ -58,6 +60,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   totalEvents,
   analytics,
   statesCatalog,
+  telemetry,
+  cartoApiKey,
   filters,
   setFilters,
   darkMode,
@@ -113,12 +117,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setSyncBanner(null);
     try {
       const res = await api.syncLiveFeeds("all");
-      const r = res.results as Record<string, { ingested?: number; live_online?: boolean }>;
+      const r = res.results as Record<string, { ingested?: number; telemetry_updated?: number }>;
       const om = r.open_meteo?.ingested ?? 0;
-      const rss = r.rss?.ingested ?? 0;
-      const soc = r.social_imd?.ingested ?? 0;
+      const omStations = r.open_meteo?.telemetry_updated ?? 0;
+      const gnr = r.google_news_imd?.ingested ?? 0;
+      const mas = r.mastodon_imd?.ingested ?? 0;
+      const gdc = r.gdacs_rss?.ingested ?? 0;
       setSyncBanner(
-        `Live pipeline sync complete: +${om} Open-Meteo telemetry, +${rss} RSS bulletins, +${soc} #IMD social events.`
+        `Live sync complete: ${omStations} State/UT stations updated · +${om} Open-Meteo records · +${gnr} IMD News · +${mas} #IMD Social · +${gdc} GDACS alerts.`
       );
       await onRefresh();
     } catch (err) {
@@ -406,16 +412,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="xl:col-span-7">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-              India Geospatial Weather Map
+              India Geospatial Weather & Live Radar Map
             </h2>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              Click any marker to inspect telemetry & ML diagnostics
+              RainViewer Radar · {telemetry.length} Rescue &amp; Met Stations · Satellite/Terrain
             </span>
           </div>
           <IndiaWeatherMap
             events={events}
+            telemetry={telemetry}
+            cartoApiKey={cartoApiKey}
             darkMode={darkMode}
-            heightClass="h-[500px]"
+            heightClass="h-[520px]"
             onSelectEvent={onSelectEvent}
           />
         </div>
@@ -427,7 +435,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </h2>
             {loading && <span className="text-xs text-sky-600">Updating...</span>}
           </div>
-          <div className="h-[500px] space-y-2.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
+          <div className="h-[520px] space-y-2.5 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
             {events.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-center text-sm text-slate-500">
                 <AlertTriangle className="mb-2 h-8 w-8 text-slate-400" />
@@ -497,6 +505,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* All-India Live Open-Meteo Telemetry & Rescue Station Strip */}
+      {telemetry.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/75">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Live Rescue &amp; Weather Stations ({telemetry.length} Active Across 36 States/UTs)
+            </h3>
+            <span className="text-xs text-slate-400">Click any state card to filter dashboard</span>
+          </div>
+          <div className="flex gap-2.5 overflow-x-auto pb-1.5">
+            {telemetry.map((st) => {
+              const selected = filters.state === st.state;
+              return (
+                <button
+                  key={st.city}
+                  onClick={() =>
+                    setFilters((f) => ({
+                      ...f,
+                      state: selected ? "" : st.state,
+                      city: "",
+                    }))
+                  }
+                  className={`min-w-[165px] shrink-0 rounded-xl border p-2.5 text-left transition ${
+                    selected
+                      ? "border-sky-500 bg-sky-500/10"
+                      : "border-slate-200/80 bg-slate-50/70 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-950/60"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                      {st.city}
+                    </span>
+                    <span className="font-mono text-xs font-extrabold text-sky-600 dark:text-sky-400">
+                      {st.temperature_c ?? "—"}°C
+                    </span>
+                  </div>
+                  <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                    {st.state}
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                    <span>Rain {st.precipitation_mm ?? 0}mm</span>
+                    <span>Wind {st.wind_speed_kmh ?? 0}km/h</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Analytics Charts */}
       {analytics && <AnalyticsCharts analytics={analytics} darkMode={darkMode} />}

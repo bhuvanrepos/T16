@@ -8,17 +8,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
-from backend.config import DB_PATH
+from backend import config
 
 _DB_LOCK = threading.RLock()
+
+
+def _resolve_db(db_path: Optional[Path]) -> Path:
+    return db_path if db_path is not None else config.DB_PATH
 
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(db_path), check_same_thread=False, timeout=30.0)
+def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(_resolve_db(db_path)), check_same_thread=False, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
@@ -27,7 +31,7 @@ def get_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
 
 
 @contextmanager
-def db_session(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
+def db_session(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
     with _DB_LOCK:
         conn = get_connection(db_path)
         try:
@@ -40,7 +44,7 @@ def db_session(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
             conn.close()
 
 
-def init_db(db_path: Path = DB_PATH) -> None:
+def init_db(db_path: Optional[Path] = None) -> None:
     with db_session(db_path) as conn:
         conn.executescript(
             """
@@ -117,6 +121,38 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 details TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS historical_events (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                season TEXT NOT NULL,
+                event_category TEXT NOT NULL,
+                event_date TEXT NOT NULL,
+                month_num INTEGER NOT NULL,
+                city TEXT NOT NULL,
+                state TEXT NOT NULL,
+                region TEXT NOT NULL,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                source_name TEXT NOT NULL,
+                source_url TEXT,
+                record_kind TEXT NOT NULL DEFAULT 'archive_weather',
+                severity TEXT NOT NULL DEFAULT 'Moderate',
+                deaths_reported INTEGER DEFAULT 0,
+                affected_reported INTEGER DEFAULT 0,
+                damage_summary TEXT DEFAULT '',
+                peak_temp_c REAL,
+                min_temp_c REAL,
+                rain_mm REAL,
+                wind_kmh REAL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_hist_season ON historical_events(season);
+            CREATE INDEX IF NOT EXISTS idx_hist_state ON historical_events(state);
+            CREATE INDEX IF NOT EXISTS idx_hist_region ON historical_events(region);
+            CREATE INDEX IF NOT EXISTS idx_hist_date ON historical_events(event_date DESC);
             """
         )
 
@@ -138,7 +174,7 @@ def _deserialize_event(row: sqlite3.Row) -> dict[str, Any]:
     return d
 
 
-def insert_event(event: dict[str, Any], db_path: Path = DB_PATH) -> dict[str, Any]:
+def insert_event(event: dict[str, Any], db_path: Optional[Path] = None) -> dict[str, Any]:
     with db_session(db_path) as conn:
         conn.execute(
             """
@@ -206,7 +242,7 @@ def query_events(
     search: Optional[str] = None,
     limit: int = 100,
     offset: int = 0,
-    db_path: Path = DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> tuple[list[dict[str, Any]], int]:
     clauses: list[str] = []
     params: list[Any] = []
@@ -276,17 +312,23 @@ def query_events(
         return [_deserialize_event(r) for r in rows], int(total)
 
 
-def get_event_by_id(event_id: str, db_path: Path = DB_PATH) -> Optional[dict[str, Any]]:
+def get_event_by_id(event_id: str, db_path: Optional[Path] = None) -> Optional[dict[str, Any]]:
     with db_session(db_path) as conn:
         row = conn.execute("SELECT * FROM weather_events WHERE id = ?", (event_id,)).fetchone()
         return _deserialize_event(row) if row else None
+
+
+def event_exists(event_id: str, db_path: Optional[Path] = None) -> bool:
+    with db_session(db_path) as conn:
+        row = conn.execute("SELECT 1 FROM weather_events WHERE id = ?", (event_id,)).fetchone()
+        return row is not None
 
 
 def get_recent_events_for_dedup(
     city: Optional[str] = None,
     state: Optional[str] = None,
     limit: int = 120,
-    db_path: Path = DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> list[dict[str, Any]]:
     with db_session(db_path) as conn:
         if state:
@@ -319,7 +361,7 @@ def update_event_status(
     verification_status: str,
     admin_notes: Optional[str] = None,
     duplicate_of_id: Optional[str] = None,
-    db_path: Path = DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> Optional[dict[str, Any]]:
     with db_session(db_path) as conn:
         existing = conn.execute("SELECT * FROM weather_events WHERE id = ?", (event_id,)).fetchone()
@@ -345,13 +387,13 @@ def update_event_status(
         return _deserialize_event(updated)
 
 
-def delete_event(event_id: str, db_path: Path = DB_PATH) -> bool:
+def delete_event(event_id: str, db_path: Optional[Path] = None) -> bool:
     with db_session(db_path) as conn:
         cur = conn.execute("DELETE FROM weather_events WHERE id = ?", (event_id,))
         return cur.rowcount > 0
 
 
-def upsert_city_telemetry(record: dict[str, Any], db_path: Path = DB_PATH) -> None:
+def upsert_city_telemetry(record: dict[str, Any], db_path: Optional[Path] = None) -> None:
     with db_session(db_path) as conn:
         conn.execute(
             """
@@ -378,7 +420,7 @@ def upsert_city_telemetry(record: dict[str, Any], db_path: Path = DB_PATH) -> No
         )
 
 
-def get_city_telemetry(city: str, db_path: Path = DB_PATH) -> Optional[dict[str, Any]]:
+def get_city_telemetry(city: str, db_path: Optional[Path] = None) -> Optional[dict[str, Any]]:
     with db_session(db_path) as conn:
         row = conn.execute(
             "SELECT * FROM city_telemetry_cache WHERE LOWER(city) = LOWER(?)",
@@ -387,7 +429,7 @@ def get_city_telemetry(city: str, db_path: Path = DB_PATH) -> Optional[dict[str,
         return dict(row) if row else None
 
 
-def get_all_city_telemetry(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+def get_all_city_telemetry(db_path: Optional[Path] = None) -> list[dict[str, Any]]:
     with db_session(db_path) as conn:
         rows = conn.execute("SELECT * FROM city_telemetry_cache ORDER BY city ASC").fetchall()
         return [dict(r) for r in rows]
@@ -398,7 +440,7 @@ def log_audit(
     action: str,
     target_id: Optional[str] = None,
     details: str = "",
-    db_path: Path = DB_PATH,
+    db_path: Optional[Path] = None,
 ) -> None:
     with db_session(db_path) as conn:
         conn.execute(
@@ -410,7 +452,7 @@ def log_audit(
         )
 
 
-def get_audit_logs(limit: int = 50, db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+def get_audit_logs(limit: int = 50, db_path: Optional[Path] = None) -> list[dict[str, Any]]:
     with db_session(db_path) as conn:
         rows = conn.execute(
             "SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?",
@@ -419,7 +461,7 @@ def get_audit_logs(limit: int = 50, db_path: Path = DB_PATH) -> list[dict[str, A
         return [dict(r) for r in rows]
 
 
-def upsert_connector(connector: dict[str, Any], db_path: Path = DB_PATH) -> None:
+def upsert_connector(connector: dict[str, Any], db_path: Optional[Path] = None) -> None:
     with db_session(db_path) as conn:
         conn.execute(
             """
@@ -441,13 +483,13 @@ def upsert_connector(connector: dict[str, Any], db_path: Path = DB_PATH) -> None
         )
 
 
-def get_connectors(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+def get_connectors(db_path: Optional[Path] = None) -> list[dict[str, Any]]:
     with db_session(db_path) as conn:
         rows = conn.execute("SELECT * FROM source_connectors ORDER BY id ASC").fetchall()
         return [dict(r) for r in rows]
 
 
-def toggle_connector_status(connector_id: str, status: str, db_path: Path = DB_PATH) -> Optional[dict[str, Any]]:
+def toggle_connector_status(connector_id: str, status: str, db_path: Optional[Path] = None) -> Optional[dict[str, Any]]:
     with db_session(db_path) as conn:
         conn.execute("UPDATE source_connectors SET status = ? WHERE id = ?", (status, connector_id))
         row = conn.execute("SELECT * FROM source_connectors WHERE id = ?", (connector_id,)).fetchone()
