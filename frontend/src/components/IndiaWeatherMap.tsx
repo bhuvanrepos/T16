@@ -291,7 +291,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
 
   const [baseMode, setBaseMode] = useState<BaseLayerMode>(defaultBaseMode);
   const [showEvents, setShowEvents] = useState<boolean>(true);
-  const [showStations, setShowStations] = useState<boolean>(true);
+  const [showStations, setShowStations] = useState<boolean>(!enableWeatherEffects);
   const [showRadar, setShowRadar] = useState<boolean>(!pickerMode && !enableWeatherEffects);
   const [showWeatherFx, setShowWeatherFx] = useState<boolean>(enableWeatherEffects);
   const [radarHost, setRadarHost] = useState<string>("https://tilecache.rainviewer.com");
@@ -920,73 +920,81 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
     </>
   );
 
-  const renderOverlayButtons = (sidebarGrid = false) => (
-    <>
-      <button
-        type="button"
-        onClick={() => setShowEvents((v) => !v)}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-95 ${
-          showEvents
-            ? "border border-sky-500/35 bg-sky-500/15 text-sky-700 shadow-sm shadow-sky-500/10 dark:text-sky-300"
-            : "border border-transparent bg-slate-100/70 text-slate-500 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-800"
-        }`}
-      >
-        <Radio className={`h-3 w-3 shrink-0 ${showEvents ? "animate-pulse text-sky-500" : ""}`} />
-        <span className="truncate">Alerts ({events.length})</span>
-      </button>
-      {telemetry.length > 0 && (
+  const renderOverlayButtons = (sidebarGrid = false) => {
+    const priorBtnCount = 1 + (telemetry.length > 0 ? 1 : 0) + (enableWeatherEffects ? 1 : 0);
+    const radarSpanFull = sidebarGrid && priorBtnCount % 2 === 0 && !(showRadar && radarFrames.length > 0);
+    const playSpanFull = sidebarGrid && priorBtnCount % 2 === 1;
+    return (
+      <>
         <button
           type="button"
-          onClick={() => setShowStations((v) => !v)}
+          onClick={() => setShowEvents((v) => !v)}
           className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-95 ${
-            showStations
-              ? "border border-teal-500/35 bg-teal-500/15 text-teal-700 shadow-sm dark:text-teal-300"
+            showEvents
+              ? "border border-sky-500/35 bg-sky-500/15 text-sky-700 shadow-sm shadow-sky-500/10 dark:text-sky-300"
               : "border border-transparent bg-slate-100/70 text-slate-500 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-800"
           }`}
         >
-          <Thermometer className="h-3 w-3 shrink-0" /> Stations ({telemetry.length})
+          <Radio className={`h-3 w-3 shrink-0 ${showEvents ? "animate-pulse text-sky-500" : ""}`} />
+          <span className="truncate">Alerts ({events.length})</span>
         </button>
-      )}
-      {enableWeatherEffects && (
+        {telemetry.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowStations((v) => !v)}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-95 ${
+              showStations
+                ? "border border-teal-500/35 bg-teal-500/15 text-teal-700 shadow-sm dark:text-teal-300"
+                : "border border-transparent bg-slate-100/70 text-slate-500 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-800"
+            }`}
+          >
+            <Thermometer className="h-3 w-3 shrink-0" />
+            <span className="truncate">Stations ({telemetry.length})</span>
+          </button>
+        )}
+        {enableWeatherEffects && (
+          <button
+            type="button"
+            onClick={() => setShowWeatherFx((v) => !v)}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-95 ${
+              showWeatherFx
+                ? "border border-amber-500/40 bg-amber-500/15 text-amber-700 shadow-sm shadow-amber-500/15 dark:text-amber-300"
+                : "border border-transparent bg-slate-100/70 text-slate-500 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-800"
+            }`}
+          >
+            <Sparkles className={`h-3 w-3 shrink-0 ${showWeatherFx ? "animate-pulse text-amber-400" : ""}`} />
+            <span className="truncate">Weather FX</span>
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => setShowWeatherFx((v) => !v)}
+          onClick={() => setShowRadar((v) => !v)}
           className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-95 ${
-            showWeatherFx
-              ? "border border-amber-500/40 bg-amber-500/15 text-amber-700 shadow-sm shadow-amber-500/15 dark:text-amber-300"
+            radarSpanFull ? "col-span-2" : ""
+          } ${
+            showRadar
+              ? "border border-indigo-500/40 bg-indigo-500/15 text-indigo-700 shadow-sm shadow-indigo-500/15 dark:text-indigo-300"
               : "border border-transparent bg-slate-100/70 text-slate-500 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-800"
           }`}
         >
-          <Sparkles className={`h-3 w-3 shrink-0 ${showWeatherFx ? "animate-pulse text-amber-400" : ""}`} />
-          <span className="truncate">Weather FX</span>
+          <CloudRain className={`h-3 w-3 shrink-0 ${showRadar ? "animate-bounce text-indigo-400" : ""}`} />
+          <span className="truncate">Live Radar</span>
         </button>
-      )}
-      <button
-        type="button"
-        onClick={() => setShowRadar((v) => !v)}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all duration-200 active:scale-95 ${
-          sidebarGrid && !(showRadar && radarFrames.length > 0) ? "col-span-2" : ""
-        } ${
-          showRadar
-            ? "border border-indigo-500/40 bg-indigo-500/15 text-indigo-700 shadow-sm shadow-indigo-500/15 dark:text-indigo-300"
-            : "border border-transparent bg-slate-100/70 text-slate-500 hover:bg-slate-200/70 dark:bg-slate-800/60 dark:hover:bg-slate-800"
-        }`}
-      >
-        <CloudRain className={`h-3 w-3 shrink-0 ${showRadar ? "animate-bounce text-indigo-400" : ""}`} />
-        <span className="truncate">Live Radar</span>
-      </button>
-      {showRadar && radarFrames.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setRadarPlaying((p) => !p)}
-          className="inline-flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-2 py-1 font-mono text-[10px] font-semibold text-white shadow-sm shadow-indigo-500/25 transition-all duration-200 hover:brightness-110 active:scale-95"
-        >
-          {radarPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-          {currentRadarTime || "RADAR"}
-        </button>
-      )}
-    </>
-  );
+        {showRadar && radarFrames.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setRadarPlaying((p) => !p)}
+            className={`inline-flex items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-2 py-1 font-mono text-[10px] font-semibold text-white shadow-sm shadow-indigo-500/25 transition-all duration-200 hover:brightness-110 active:scale-95 ${
+              playSpanFull ? "col-span-2" : ""
+            }`}
+          >
+            {radarPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+            {currentRadarTime || "RADAR"}
+          </button>
+        )}
+      </>
+    );
+  };
 
   const renderIncidentItems = (onPicked?: () => void, sleekTheme = false) => (
     <>
