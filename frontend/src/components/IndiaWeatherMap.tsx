@@ -38,6 +38,7 @@ interface IndiaWeatherMapProps {
   onCategoryFilterChange?: (cat: string) => void;
   sideControls?: boolean;
   defaultBaseMode?: BaseLayerMode;
+  defaultStationsVisible?: boolean;
   globeBlend?: boolean;
 }
 
@@ -257,6 +258,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
   onCategoryFilterChange,
   sideControls = false,
   defaultBaseMode = "vector",
+  defaultStationsVisible = true,
   globeBlend = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -291,7 +293,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
 
   const [baseMode, setBaseMode] = useState<BaseLayerMode>(defaultBaseMode);
   const [showEvents, setShowEvents] = useState<boolean>(true);
-  const [showStations, setShowStations] = useState<boolean>(!enableWeatherEffects);
+  const [showStations, setShowStations] = useState<boolean>(defaultStationsVisible);
   const [showRadar, setShowRadar] = useState<boolean>(!pickerMode && !enableWeatherEffects);
   const [showWeatherFx, setShowWeatherFx] = useState<boolean>(enableWeatherEffects);
   const [radarHost, setRadarHost] = useState<string>("https://tilecache.rainviewer.com");
@@ -921,9 +923,13 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
   );
 
   const renderOverlayButtons = (sidebarGrid = false) => {
-    const priorBtnCount = 1 + (telemetry.length > 0 ? 1 : 0) + (enableWeatherEffects ? 1 : 0);
-    const radarSpanFull = sidebarGrid && priorBtnCount % 2 === 0 && !(showRadar && radarFrames.length > 0);
-    const playSpanFull = sidebarGrid && priorBtnCount % 2 === 1;
+    const overlayCount =
+      1 + (telemetry.length > 0 ? 1 : 0) + (enableWeatherEffects ? 1 : 0) + 1;
+    const radarSpanFull =
+      sidebarGrid && !(showRadar && radarFrames.length > 0) && overlayCount % 2 === 1;
+    const playSpanFull =
+      sidebarGrid && showRadar && radarFrames.length > 0 && overlayCount % 2 === 0;
+
     return (
       <>
         <button

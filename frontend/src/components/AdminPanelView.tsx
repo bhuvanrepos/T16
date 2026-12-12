@@ -88,6 +88,46 @@ function mapHistoricalToWeatherEvents(items: HistoricalEvent[]): WeatherEvent[] 
   });
 }
 
+function enrichLiveEventsWithBadges(events: WeatherEvent[], telemetry: CityTelemetry[]): WeatherEvent[] {
+  const stationByCity = new Map<string, CityTelemetry>();
+  for (const st of telemetry) {
+    stationByCity.set(st.city, st);
+  }
+
+  return events.map((ev) => {
+    if (ev.marker_badge) return ev;
+    const snap = ev.telemetry_snapshot || {};
+    const st = stationByCity.get(ev.city);
+    const temp = snap.temperature_c ?? st?.temperature_c;
+    const rain = snap.precipitation_mm ?? st?.precipitation_mm;
+    const wind = snap.wind_speed_kmh ?? st?.wind_speed_kmh;
+
+    let badge = "";
+    if ((ev.event_category === "Rainfall" || ev.event_category === "Flooding") && rain !== undefined && rain > 0) {
+      badge = `${rain.toFixed(1)}mm`;
+    } else if ((ev.event_category === "Strong Winds" || ev.event_category === "Dust Storms") && wind !== undefined && wind > 0) {
+      badge = `${Math.round(wind)}km/h`;
+    } else if (ev.event_category === "Thunderstorms" && wind !== undefined && wind >= 25) {
+      badge = `${Math.round(wind)}km/h`;
+    } else if (ev.event_category === "Thunderstorms" && rain !== undefined && rain > 0) {
+      badge = `${rain.toFixed(1)}mm`;
+    } else if (temp !== undefined) {
+      badge = `${temp.toFixed(1)}°C`;
+    } else if (rain !== undefined && rain > 0) {
+      badge = `${rain.toFixed(1)}mm`;
+    } else if (wind !== undefined && wind > 0) {
+      badge = `${Math.round(wind)}km/h`;
+    } else {
+      badge = `${ev.credibility_score}%`;
+    }
+
+    return {
+      ...ev,
+      marker_badge: badge,
+    };
+  });
+}
+
 interface AdminPanelViewProps {
   events: WeatherEvent[];
   onDataChanged: () => Promise<void>;
@@ -132,7 +172,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const copyDemoValue = (key: string, val: string) => {
-    navigator.clipboard?.writeText(val).catch(() => {});
+    navigator.clipboard?.writeText(val).catch(() => { });
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1500);
   };
@@ -145,7 +185,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [adminMessage, setAdminMessage] = useState<string | null>(null);
   const [syncingFeeds, setSyncingFeeds] = useState(false);
   const [mapCategory, setMapCategory] = useState<string>("");
-  const [mapScope, setMapScope] = useState<"seasonal" | "queue">("seasonal");
+  const [mapScope, setMapScope] = useState<"queue" | "seasonal">("queue");
+  const [adminSeason, setAdminSeason] = useState<string>("All");
   const [seasonalEvents, setSeasonalEvents] = useState<WeatherEvent[]>([]);
   const [telemetry, setTelemetry] = useState<CityTelemetry[]>([]);
   const [cartoApiKey, setCartoApiKey] = useState<string>("");
@@ -153,13 +194,16 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     typeof document !== "undefined" ? document.documentElement.classList.contains("dark") : true
   );
 
-  // Load 1-Year Seasonal India Map data + 36-State Geo Telemetry immediately for both Login & Admin Map views
+  // Load 1-Year Seasonal India Map data (strictly isolated from live Analytics events)
   useEffect(() => {
     api
-      .getHistorical({ season: "All", region: "All", state: "", category: "", record_kind: "All", limit: 1000 })
+      .getHistorical({ season: adminSeason, region: "All", state: "", category: "", record_kind: "", limit: 1000 })
       .then((res) => setSeasonalEvents(mapHistoricalToWeatherEvents(res.items || [])))
-      .catch(() => {});
+      .catch(() => { });
+  }, [adminSeason]);
 
+  // Load 36-State Geo Telemetry + Carto config immediately for both Login & Admin Map views
+  useEffect(() => {
     api
       .getGeoIndia()
       .then((geoRes) => {
@@ -168,7 +212,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           setCartoApiKey(geoRes.map_config.carto_api_key);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -317,6 +361,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     };
   }, [events]);
 
+  const liveEnrichedEvents = useMemo(
+    () => enrichLiveEventsWithBadges(events, telemetry),
+    [events, telemetry]
+  );
+
   if (checkingAuth) {
     return (
       <div className="relative isolate flex min-h-[560px] items-center justify-center overflow-hidden bg-transparent p-8">
@@ -329,19 +378,16 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   }
 
   if (!adminEmail) {
-    const loginMapEvents =
-      seasonalEvents.length > 0
-        ? mapCategory
-          ? seasonalEvents.filter((e) => e.event_category === mapCategory)
-          : seasonalEvents
-        : mapCategory
-        ? events.filter((e) => e.event_category === mapCategory)
-        : events;
+    const publicLiveEvents = liveEnrichedEvents.filter((e) => e.verification_status !== "flagged");
+    const loginSource = publicLiveEvents.length > 0 ? publicLiveEvents : liveEnrichedEvents;
+    const loginMapEvents = mapCategory
+      ? loginSource.filter((e) => e.event_category === mapCategory)
+      : loginSource;
 
     return (
       <div className="relative isolate w-full bg-transparent">
         <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
-          {/* Left: Borderless Satellite 3D Earth + Clipped Satellite India Map with All Seasonal Weather FX, Icons & Zoom */}
+          {/* Left: Borderless Satellite 3D Earth + Clipped Satellite India Map with Live Analytics Data & Weather FX */}
           <div className="lg:col-span-8">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2.5">
@@ -350,27 +396,28 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 </span>
                 <div>
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Live 3D Earth &amp; Seasonal India Weather Map
+                    Live 3D Earth &amp; Real-Time India Analytics Map
                   </h2>
                   <p className="text-[11px] text-slate-600 dark:text-slate-300/85">
-                    Real-time satellite 3D globe &bull; India overlay &bull; Zoom, switch layers &amp; inspect alerts
+                    Real-time satellite 3D globe &bull; Live telemetry badges, Weather FX &amp; {telemetry.length} stations
                   </p>
                 </div>
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-3 py-1 font-mono text-[10.5px] font-semibold text-emerald-700 backdrop-blur-md dark:text-emerald-300">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                {loginMapEvents.length} India Incidents
+                {loginMapEvents.length} Live Alerts
               </span>
             </div>
             <IndiaWeatherMap
               events={loginMapEvents}
-              telemetry={[]}
+              telemetry={telemetry}
               cartoApiKey={cartoApiKey}
               darkMode={darkMode}
               heightClass="h-[560px]"
               enableWeatherEffects={true}
               sideControls={true}
               defaultBaseMode="satellite"
+              defaultStationsVisible={false}
               globeBlend={true}
               selectedCategory={mapCategory}
               onCategoryFilterChange={(cat) => setMapCategory(cat)}
@@ -506,7 +553,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   }
 
   const queueEvents = events.filter((e) => (queueFilter === "all" ? true : e.verification_status === queueFilter));
-  const adminMapSourceEvents = mapScope === "seasonal" && seasonalEvents.length > 0 ? seasonalEvents : queueEvents;
+  const queueMapEvents = liveEnrichedEvents.filter((e) =>
+    queueFilter === "all" ? true : e.verification_status === queueFilter
+  );
+  // Strict isolation: Live Analytics shows only live queue events; Seasonal Archive shows only historical events
+  const adminMapSourceEvents = mapScope === "seasonal" ? seasonalEvents : queueMapEvents;
   const adminMapEvents = mapCategory
     ? adminMapSourceEvents.filter((e) => e.event_category === mapCategory)
     : adminMapSourceEvents;
@@ -649,36 +700,52 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               </span>
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Interactive National Admin Satellite Globe &amp; Disaster Map
+                  {mapScope === "seasonal"
+                    ? "Interactive National Admin 3D Globe & Seasonal History Map"
+                    : "Interactive National Admin 3D Globe & Live Analytics Map"}
                 </h2>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300/80">
-                  Real-time satellite 3D Earth &bull; Zoom India, inspect animated disaster icons &amp; click any pin to moderate.
+                  {mapScope === "seasonal"
+                    ? `1-Year Historical & Seasonal Archive (${adminSeason === "All" ? "Full Year" : adminSeason}) • Strictly separated from live alerts.`
+                    : "Real-time Analytics alerts & moderation queue • Zoom India, toggle stations & click any pin to inspect."}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {mapScope === "seasonal" && (
+                <select
+                  aria-label="Filter admin seasonal history by season"
+                  value={adminSeason}
+                  onChange={(e) => setAdminSeason(e.target.value)}
+                  className="rounded-xl border border-slate-300/70 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-slate-800 backdrop-blur-md focus:border-sky-500 focus:outline-none dark:border-sky-400/30 dark:bg-slate-900/80 dark:text-sky-100"
+                >
+                  <option value="All">All Seasons (Full Year)</option>
+                  <option value="Summer">Summer</option>
+                  <option value="Monsoon">Monsoon</option>
+                  <option value="Post-Monsoon">Post-Monsoon</option>
+                  <option value="Winter">Winter</option>
+                </select>
+              )}
               <div className="inline-flex rounded-xl border border-slate-300/60 bg-white/70 p-0.5 text-[11px] font-semibold backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-800/70">
                 <button
                   type="button"
-                  onClick={() => setMapScope("seasonal")}
-                  className={`rounded-lg px-2.5 py-1 transition ${
-                    mapScope === "seasonal"
-                      ? "bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
-                  }`}
+                  onClick={() => setMapScope("queue")}
+                  className={`rounded-lg px-2.5 py-1 transition ${mapScope === "queue"
+                    ? "bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    }`}
                 >
-                  Seasonal India Map ({seasonalEvents.length || events.length})
+                  Live Analytics ({queueMapEvents.length})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMapScope("queue")}
-                  className={`rounded-lg px-2.5 py-1 transition ${
-                    mapScope === "queue"
-                      ? "bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
-                  }`}
+                  onClick={() => setMapScope("seasonal")}
+                  className={`rounded-lg px-2.5 py-1 transition ${mapScope === "seasonal"
+                    ? "bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    }`}
                 >
-                  Moderation Queue ({queueEvents.length})
+                  Seasonal Archive ({seasonalEvents.length})
                 </button>
               </div>
               <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-300">
@@ -695,6 +762,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             enableWeatherEffects={true}
             sideControls={true}
             defaultBaseMode="satellite"
+            defaultStationsVisible={false}
             globeBlend={true}
             selectedCategory={mapCategory}
             onCategoryFilterChange={(cat) => setMapCategory(cat)}
@@ -710,11 +778,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 <button
                   key={st}
                   onClick={() => setQueueFilter(st)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition active:scale-95 ${
-                    queueFilter === st
-                      ? "bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-sm shadow-sky-500/25"
-                      : "border border-slate-200/70 bg-slate-100/80 text-slate-700 hover:bg-slate-200/80 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-sky-500/40 dark:hover:bg-slate-800 dark:hover:text-white"
-                  }`}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition active:scale-95 ${queueFilter === st
+                    ? "bg-gradient-to-r from-sky-500 to-indigo-600 text-white shadow-sm shadow-sky-500/25"
+                    : "border border-slate-200/70 bg-slate-100/80 text-slate-700 hover:bg-slate-200/80 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-sky-500/40 dark:hover:bg-slate-800 dark:hover:text-white"
+                    }`}
                 >
                   {st} ({st === "all" ? events.length : events.filter((e) => e.verification_status === st).length})
                 </button>
@@ -793,18 +860,16 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-3">
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                          CATEGORY_META[ev.event_category].bgClass
-                        } ${CATEGORY_META[ev.event_category].textClass}`}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${CATEGORY_META[ev.event_category].bgClass
+                          } ${CATEGORY_META[ev.event_category].textClass}`}
                       >
                         {ev.event_category}
                       </span>
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-3">
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                          STATUS_META[ev.verification_status].badgeClass
-                        }`}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STATUS_META[ev.verification_status].badgeClass
+                          }`}
                       >
                         {STATUS_META[ev.verification_status].label}
                       </span>
@@ -882,9 +947,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                       )}
                       <span
-                        className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
-                          c.status === "active" ? "bg-emerald-400" : "bg-slate-400"
-                        }`}
+                        className={`relative inline-flex h-2.5 w-2.5 rounded-full ${c.status === "active" ? "bg-emerald-400" : "bg-slate-400"
+                          }`}
                       />
                     </span>
                     <div>
@@ -894,11 +958,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   </div>
                   <button
                     onClick={() => handleToggleConnector(c)}
-                    className={`rounded-lg px-3 py-1 text-xs font-semibold transition active:scale-95 ${
-                      c.status === "active"
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                        : "bg-slate-500/15 text-slate-600 dark:text-slate-400"
-                    }`}
+                    className={`rounded-lg px-3 py-1 text-xs font-semibold transition active:scale-95 ${c.status === "active"
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : "bg-slate-500/15 text-slate-600 dark:text-slate-400"
+                      }`}
                   >
                     {c.status === "active" ? "Active (Pause)" : "Paused (Resume)"}
                   </button>
