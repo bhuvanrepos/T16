@@ -4,6 +4,7 @@ import asyncio
 import csv
 import io
 import json
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -55,6 +56,20 @@ from backend.ingestion import (
 from backend.ml_engine import MODEL_VERSION, get_ml_engine
 
 START_TIME = time.time()
+AUTO_SYNC_INTERVAL_SECONDS = 600  # 10 minutes genuine live refresh
+
+
+async def _auto_live_sync_loop() -> None:
+    """Periodically fetch genuine live telemetry, news, #IMD social, and disaster bulletins."""
+    await asyncio.sleep(5)
+    while True:
+        try:
+            await sync_all_real_sources(respect_paused=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        await asyncio.sleep(AUTO_SYNC_INTERVAL_SECONDS)
 
 
 @asynccontextmanager
@@ -65,7 +80,18 @@ async def lifespan(_app: FastAPI):
     hist = query_historical_events(limit=1)
     if hist["kpis"]["total_records"] == 0:
         await sync_all_historical()
-    yield
+    sync_task: Optional[asyncio.Task] = None
+    if not os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("MAUSAMPULSE_DISABLE_AUTO_SYNC"):
+        sync_task = asyncio.create_task(_auto_live_sync_loop())
+    try:
+        yield
+    finally:
+        if sync_task is not None:
+            sync_task.cancel()
+            try:
+                await sync_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(

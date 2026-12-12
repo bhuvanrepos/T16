@@ -39,6 +39,7 @@ interface IndiaWeatherMapProps {
   sideControls?: boolean;
   defaultBaseMode?: BaseLayerMode;
   defaultStationsVisible?: boolean;
+  defaultRadarVisible?: boolean;
   globeBlend?: boolean;
 }
 
@@ -259,6 +260,7 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
   sideControls = false,
   defaultBaseMode = "vector",
   defaultStationsVisible = true,
+  defaultRadarVisible,
   globeBlend = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -294,7 +296,9 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
   const [baseMode, setBaseMode] = useState<BaseLayerMode>(defaultBaseMode);
   const [showEvents, setShowEvents] = useState<boolean>(true);
   const [showStations, setShowStations] = useState<boolean>(defaultStationsVisible);
-  const [showRadar, setShowRadar] = useState<boolean>(!pickerMode && !enableWeatherEffects);
+  const [showRadar, setShowRadar] = useState<boolean>(
+    defaultRadarVisible ?? (!pickerMode && !enableWeatherEffects)
+  );
   const [showWeatherFx, setShowWeatherFx] = useState<boolean>(enableWeatherEffects);
   const [radarHost, setRadarHost] = useState<string>("https://tilecache.rainviewer.com");
   const [radarFrames, setRadarFrames] = useState<RadarFrame[]>([]);
@@ -526,28 +530,38 @@ export const IndiaWeatherMap: React.FC<IndiaWeatherMapProps> = ({
     }
   }, [baseMode, darkMode, cartoApiKey]);
 
-  // Fetch free RainViewer live precipitation radar frames
+  // Fetch free RainViewer live precipitation radar frames on mount + refresh every 5 min when new scan is published
   useEffect(() => {
     if (pickerMode) return;
     let active = true;
-    fetch("https://api.rainviewer.com/public/weather-maps.json")
-      .then((r) => r.json())
-      .then((data) => {
-        if (!active) return;
-        const past: RadarFrame[] = data?.radar?.past || [];
-        const nowcast: RadarFrame[] = data?.radar?.nowcast || [];
-        const combined = [...past, ...nowcast];
-        if (data?.host) setRadarHost(data.host);
-        if (combined.length > 0) {
-          setRadarFrames(combined);
-          setRadarIndex(Math.max(0, past.length - 1));
-        }
-      })
-      .catch(() => {
-        // Offline or blocked; radar remains gracefully hidden
-      });
+    let latestTime = 0;
+
+    const loadRadarFrames = () => {
+      fetch("https://api.rainviewer.com/public/weather-maps.json")
+        .then((r) => r.json())
+        .then((data) => {
+          if (!active) return;
+          const past: RadarFrame[] = data?.radar?.past || [];
+          const nowcast: RadarFrame[] = data?.radar?.nowcast || [];
+          const combined = [...past, ...nowcast];
+          if (data?.host) setRadarHost(data.host);
+          const newest = combined[combined.length - 1]?.time ?? 0;
+          if (combined.length > 0 && newest !== latestTime) {
+            latestTime = newest;
+            setRadarFrames(combined);
+            setRadarIndex(Math.max(0, past.length - 1));
+          }
+        })
+        .catch(() => {
+          // Offline or blocked; radar remains gracefully hidden
+        });
+    };
+
+    loadRadarFrames();
+    const timer = window.setInterval(loadRadarFrames, 5 * 60 * 1000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, [pickerMode]);
 

@@ -305,7 +305,7 @@ async def sync_open_meteo_india(db_path: Optional[Path] = None) -> dict[str, Any
 
                     # Ingest notable live weather alert for this State/UT (calm clear days stay in 36 Stations telemetry)
                     if category is not None:
-                        cid = _deterministic_id("OM", f"{city_obj.city}-{today_date}")
+                        cid = _deterministic_id("OM", f"{city_obj.city}-{today_date}-{category}")
                         title = f"{city_obj.city} ({city_obj.state}): {cond_label} · {temp_c}°C"
                         content = (
                             f"Live Open-Meteo station reading for {city_obj.city}, {city_obj.state}: "
@@ -399,10 +399,11 @@ async def sync_open_meteo_india(db_path: Optional[Path] = None) -> dict[str, Any
         },
         db_path=db_path,
     )
-    SSE_HUB.publish(
-        "pipeline_sync",
-        {"connector": "conn_open_meteo", "count": ingested_count, "telemetry_updated": telemetry_updated},
-    )
+    if ingested_count > 0 or telemetry_updated > 0:
+        SSE_HUB.publish(
+            "pipeline_sync",
+            {"connector": "conn_open_meteo", "count": ingested_count, "telemetry_updated": telemetry_updated},
+        )
     return {
         "live_online": error_msg is None,
         "telemetry_updated": telemetry_updated,
@@ -688,14 +689,36 @@ def ensure_connectors_registered(db_path: Optional[Path] = None) -> None:
         upsert_connector(c, db_path=db_path)
 
 
-async def sync_all_real_sources(db_path: Optional[Path] = None) -> dict[str, Any]:
+async def sync_all_real_sources(
+    db_path: Optional[Path] = None, respect_paused: bool = False
+) -> dict[str, Any]:
     ensure_connectors_registered(db_path=db_path)
+    status_by_id = {c["id"]: c["status"] for c in get_connectors(db_path=db_path)}
+
+    async def _run_or_skip(conn_id: str, fn):
+        if respect_paused and status_by_id.get(conn_id) == "paused":
+            return {"skipped": True, "reason": "paused"}
+        return await fn(db_path=db_path)
+
     om_res, gnr_res, mas_res, gdc_res = await asyncio.gather(
-        sync_open_meteo_india(db_path=db_path),
-        sync_google_news_imd(db_path=db_path),
-        sync_mastodon_imd(db_path=db_path),
-        sync_gdacs_rss(db_path=db_path),
+        _run_or_skip("conn_open_meteo", sync_open_meteo_india),
+        _run_or_skip("conn_google_news_imd", sync_google_news_imd),
+        _run_or_skip("conn_social_imd", sync_mastodon_imd),
+        _run_or_skip("conn_gdacs_rss", sync_gdacs_rss),
     )
+    if any(
+        isinstance(r, dict) and r.get("ingested", 0) > 0
+        for r in (gnr_res, mas_res, gdc_res)
+    ):
+        SSE_HUB.publish(
+            "pipeline_sync",
+            {
+                "connector": "all_sources",
+                "google_news_imd": gnr_res.get("ingested", 0) if isinstance(gnr_res, dict) else 0,
+                "mastodon_imd": mas_res.get("ingested", 0) if isinstance(mas_res, dict) else 0,
+                "gdacs_rss": gdc_res.get("ingested", 0) if isinstance(gdc_res, dict) else 0,
+            },
+        )
     return {
         "open_meteo": om_res,
         "google_news_imd": gnr_res,

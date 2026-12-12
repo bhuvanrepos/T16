@@ -470,6 +470,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             enableWeatherEffects={true}
             sideControls={true}
             defaultStationsVisible={false}
+            defaultRadarVisible={true}
             selectedCategory={filters.category}
             onCategoryFilterChange={(cat) =>
               setFilters((f) => ({ ...f, category: cat as EventCategory | "" }))
